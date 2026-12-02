@@ -82,13 +82,14 @@ def test_el_dataset_real_es_coherente():
     anuncios = ventas.cargar_ventas()
     juegos = pd.read_csv(config.DIR_PROCESADO / "juegos.csv")
     assert not anuncios.duplicated(["appid", "fecha_dato"]).any()
-    assert set(anuncios["appid"]) <= set(
-        juegos.loc[juegos["estado"] == "apto", "appid"]
-    )
     assert anuncios["url"].str.startswith("https://").all()
     assert anuncios["cuota_pc"].dropna().between(0, 1).all()
+    # La actualización mensual mueve la ventana y los éxitos que pasan de
+    # 10.000 reseñas salen de la muestra: no se exige que estén todos, solo
+    # que el contraste siga teniendo datos con los que se quedan.
     diarias = pd.read_csv(config.DIR_PROCESADO / "resenas_diarias.csv")
     contraste = ventas.contrastar(anuncios, juegos, diarias)
+    assert not contraste.empty
     assert (contraste["dia"] > 0).all()
     assert (contraste["resenas_ingles"] > 0).all()
 
@@ -130,3 +131,14 @@ def test_contrastar_omite_juegos_fuera_de_la_muestra_o_sin_resenas():
     resultado = contrastar(ventas, juegos, diarias)
     assert resultado["appid"].tolist() == [1]  # 2 sin reseñas y 3 fuera de la muestra
     assert resultado["copias_por_resena"].iloc[0] == 100
+
+
+def test_main_conserva_el_json_si_la_muestra_se_queda_sin_cifras(monkeypatch, tmp_path):
+    salida = tmp_path / "ventas.json"
+    salida.write_text("anterior", encoding="utf-8")
+    monkeypatch.setattr(ventas, "RUTA_SALIDA", salida)
+    # Solo cifras del lanzamiento: el tramo de la cuarta semana queda vacío.
+    anuncios, _, _ = _datos()
+    monkeypatch.setattr(ventas, "cargar_ventas", lambda: anuncios.iloc[:1])
+    ventas.main()
+    assert salida.read_text(encoding="utf-8") == "anterior"

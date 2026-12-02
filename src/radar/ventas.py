@@ -94,7 +94,9 @@ def resumen(contraste: pd.DataFrame) -> dict[str, Any]:
     """
     pc = contraste.dropna(subset=["copias_pc_por_resena"])
 
-    def tramo(filas: pd.DataFrame) -> dict[str, Any]:
+    def tramo(filas: pd.DataFrame) -> dict[str, Any] | None:
+        if filas.empty:  # la muestra ya no tiene cifras de este tramo
+            return None
         valores = filas["copias_pc_por_resena"]
         return {
             "juegos": int(filas["appid"].nunique()),
@@ -138,9 +140,18 @@ def main() -> None:
     juegos = pd.read_csv(config.DIR_PROCESADO / "juegos.csv")
     diarias = pd.read_csv(config.DIR_PROCESADO / "resenas_diarias.csv")
     contraste = contrastar(cargar_ventas(), juegos, diarias)
+    r = resumen(contraste) if not contraste.empty else None
+    if r is None or r["lanzamiento"] is None or r["despues_del_primer_mes"] is None:
+        # Al mover la ventana, los juegos anunciados acaban saliendo de la
+        # muestra. Los anuncios tienen fecha, así que el contraste publicado
+        # sigue siendo válido: se conserva en vez de dejar la página a medias.
+        logger.warning(
+            "Sin cifras suficientes en la muestra: se conserva %s", RUTA_SALIDA.name
+        )
+        return
     # NaN no es JSON válido: los juegos sin cifra de PC llevan null.
     juegos_json = contraste.astype(object).where(contraste.notna(), None)
-    datos = {"resumen": resumen(contraste), "juegos": juegos_json.to_dict("records")}
+    datos = {"resumen": r, "juegos": juegos_json.to_dict("records")}
     RUTA_SALIDA.write_text(
         json.dumps(datos, ensure_ascii=False, indent=1, allow_nan=False),
         encoding="utf-8",
