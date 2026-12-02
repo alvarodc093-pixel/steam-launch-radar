@@ -77,10 +77,16 @@ export async function* chat(
   }
   if (!r.ok || !r.body) {
     const detalle = await r.text().catch(() => "");
+    // Los fallos de cuenta (clave, créditos o cuota) no son cosa de quien
+    // pregunta: el detalle va al log del servidor, no a la pantalla.
+    const deCuenta = [401, 402, 403, 429].includes(r.status);
+    if (deCuenta) console.error(`Ollama ${r.status}: ${detalle.slice(0, 500)}`);
     throw new ErrorOllama(
       r.status === 404
         ? `El modelo «${CONFIG.modelo}» no está disponible en Ollama.`
-        : `Ollama respondió con un error ${r.status}. ${detalle.slice(0, 200)}`,
+        : deCuenta
+          ? "El servicio que redacta las respuestas no está disponible ahora mismo."
+          : `Ollama respondió con un error ${r.status}. ${detalle.slice(0, 200)}`,
     );
   }
 
